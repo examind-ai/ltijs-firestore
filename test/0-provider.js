@@ -172,7 +172,7 @@ describe('Firestore Get', function () {
     expect(result[0].createdAt).to.be.ok;
   });
 
-  it('Sets accesstoken to expire in 60 minutes', async () => {
+  it('Sets accesstoken to expire in 55 minutes', async () => {
     const collection = 'accesstoken';
     const id = 'id-7';
     const db = new Firestore();
@@ -187,7 +187,7 @@ describe('Firestore Get', function () {
     expect(result[0].createdAt).to.be.ok;
     expect(result[0].expiresAt).to.be.ok;
     expect(
-      expiresAtTimeIsMinutesFromNow(result[0].expiresAt.toDate(), 60),
+      expiresAtTimeIsMinutesFromNow(result[0].expiresAt.toDate(), 55),
     ).to.be.true;
   });
 

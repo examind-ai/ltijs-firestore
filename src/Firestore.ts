@@ -113,7 +113,11 @@ export class Firestore implements IDatabase {
   private collectionExpiresInMinutes: Partial<
     Record<string, number>
   > = {
-    accesstoken: 60,
+    // Under the platforms' 60-minute token life: the platform starts that
+    // hour when it issues the token, before it is stored here, so a token
+    // kept the full 60 minutes is sent in its last moments already expired.
+    // Observed on Canvas as a 401 "the JWT has expired".
+    accesstoken: 55,
     contexttoken: 24 * 60,
     idtoken: 24 * 60,
     nonce: 2,
