@@ -20,7 +20,7 @@ jobs:
           node-version: 16
       - name: Cache firebase emulators
         # Firebase Emulator caching technique: https://stackoverflow.com/a/66422608/188740
-        uses: actions/cache@v2
+        uses: actions/cache@v4
         with:
           path: ~/.cache/firebase/emulators
           key: ${{runner.os}}-firebase-emulators-${{hashFiles('~/.cache/firebase/emulators/**')}}
