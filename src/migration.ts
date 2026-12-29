@@ -148,8 +148,7 @@ function toPlatformRecord(
   ])
     if (typeof platform[field] !== 'string' || !platform[field])
       throw new Error(`it has no ${field}`);
-  if (!platform.authConfig?.method || !platform.authConfig.key)
-    throw new Error('it has no authConfig');
+  const idTokenValidation = toIdTokenValidation(platform.authConfig);
 
   const isSame = (other: DocumentData) =>
     other.platformUrl === platform.platformUrl &&
@@ -190,13 +189,44 @@ function toPlatformRecord(
     ...(platform.authorizationServer && {
       authorizationServer: platform.authorizationServer,
     }),
-    idTokenValidation: {
-      method: platform.authConfig.method,
-      key: platform.authConfig.key,
-    },
+    idTokenValidation,
     active: isActive(platform, legacy),
     keys,
   };
+}
+
+/** Loads the key the way v7 does at launch, so one it can't use fails here */
+function toIdTokenValidation(
+  authConfig: DocumentData | undefined,
+): PlatformRecord['idTokenValidation'] {
+  const method = authConfig?.method;
+  // v6 also took a JWK as an object, but v7 only parses JSON
+  const key =
+    method === 'JWK_KEY' && typeof authConfig?.key === 'object'
+      ? JSON.stringify(authConfig.key)
+      : authConfig?.key;
+  if (typeof key !== 'string' || !isUsable(method, key))
+    throw new Error("its authConfig isn't one v7 can use");
+  return { method, key };
+}
+
+function isUsable(method: unknown, key: string): boolean {
+  const isRsa = (input: string | crypto.JsonWebKeyInput) =>
+    crypto.createPublicKey(input).asymmetricKeyType === 'rsa';
+  try {
+    switch (method) {
+      case 'JWK_SET':
+        return URL.canParse(key);
+      case 'JWK_KEY':
+        return isRsa({ key: JSON.parse(key), format: 'jwk' });
+      case 'RSA_KEY':
+        return isRsa(key);
+      default:
+        return false;
+    }
+  } catch {
+    return false;
+  }
 }
 
 function readKey(
@@ -226,11 +256,14 @@ function readKey(
 }
 
 function isKeyPair(keys: PlatformRecord['keys']): boolean {
+  // createPublicKey takes a private key too, and public keys aren't encrypted
+  if (keys.public.includes('PRIVATE KEY')) return false;
   try {
-    // createPublicKey derives the public key when it's given a private one
     return crypto
       .createPublicKey(keys.public)
-      .equals(crypto.createPublicKey(keys.private));
+      .equals(
+        crypto.createPublicKey(crypto.createPrivateKey(keys.private)),
+      );
   } catch {
     return false;
   }

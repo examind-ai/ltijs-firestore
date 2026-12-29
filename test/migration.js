@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const { FirestoreDatabaseManager } = require('../dist');
+const { encrypt } = require('../dist/encryption');
 const { migratePlatforms } = require('../dist/migration');
 const {
   db,
@@ -40,15 +42,22 @@ const runCommand = (args, env) =>
     );
   });
 
+const { publicKey: lmsKey } = crypto.generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+});
+const lmsJwk = lmsKey.export({ format: 'jwk' });
+const lmsPem = lmsKey.export({ type: 'spki', format: 'pem' });
+
 const platforms = [
   v6Platform('no-status'),
   v6Platform('active', {
     active: true,
     authorizationServer: 'https://active.example.com/server',
+    authConfig: { method: 'JWK_KEY', key: JSON.stringify(lmsJwk) },
   }),
   v6Platform('inactive', {
     active: false,
-    authConfig: { method: 'RSA_KEY', key: 'PUBLIC KEY' },
+    authConfig: { method: 'RSA_KEY', key: lmsPem },
   }),
 ];
 
@@ -278,26 +287,112 @@ describe('Migration', () => {
     });
   });
 
-  it('fails a public key that does not match the private one', async () => {
-    const { collectionPrefix } = await copyOldPlatforms();
-    const [{ id }, other] = expected;
-    const { encrypt } = require('../dist/encryption');
-    await editOldDocument(
-      `${collectionPrefix}publickey`,
-      'kid',
-      id,
-      ref =>
-        ref.update({
-          ...encrypt(
-            JSON.stringify({ key: other.keys.public, kid: id }),
-            encryptionKey,
-          ),
-        }),
-    );
-    assert.equal(
-      statuses(await migrate(collectionPrefix))[id],
-      'failed: its public and private keys are not a pair',
-    );
+  it('fails keys that are not a public one and its private one', async () => {
+    const [{ id, keys }, other] = expected;
+    const cases = {
+      mismatched: {
+        public: other.keys.public,
+        private: keys.private,
+      },
+      swapped: { public: keys.private, private: keys.public },
+      'both public': { public: keys.public, private: keys.public },
+      'both private': { public: keys.private, private: keys.private },
+      'private after public': {
+        public: keys.public + keys.private,
+        private: keys.private,
+      },
+    };
+    for (const [name, pair] of Object.entries(cases)) {
+      const { collectionPrefix, manager } = await copyOldPlatforms();
+      for (const [type, key] of Object.entries(pair))
+        await editOldDocument(
+          `${collectionPrefix}${type}key`,
+          'kid',
+          id,
+          ref =>
+            ref.update({
+              ...encrypt(
+                JSON.stringify({ key, kid: id }),
+                encryptionKey,
+              ),
+            }),
+        );
+      const results = await migrate(collectionPrefix, {
+        write: true,
+      });
+      assert.equal(
+        statuses(results)[id],
+        'failed: its public and private keys are not a pair',
+        name,
+      );
+      assert.equal(await manager.getPlatformById(id), undefined);
+    }
+  });
+
+  describe('of the key an LMS signs with', () => {
+    const [{ authConfig: jwkSet }] = platforms;
+
+    const migrateWith = async authConfig => {
+      const { collectionPrefix, manager } = await copyOldPlatforms();
+      const [{ id }] = expected;
+      await editOldDocument(
+        `${collectionPrefix}platform`,
+        'kid',
+        id,
+        ref => ref.update({ authConfig }),
+      );
+      const results = await migrate(collectionPrefix, {
+        write: true,
+      });
+      return {
+        status: statuses(results)[id],
+        platform: await manager.getPlatformById(id),
+      };
+    };
+
+    it('turns a JWK object into the JSON v7 parses', async () => {
+      const { platform } = await migrateWith({
+        method: 'JWK_KEY',
+        key: lmsJwk,
+      });
+      const { key } = platform.idTokenValidation;
+      assert.deepEqual(JSON.parse(key), lmsJwk);
+    });
+
+    it('keeps strings as they are', async () => {
+      for (const authConfig of [
+        jwkSet,
+        { method: 'JWK_KEY', key: JSON.stringify(lmsJwk, null, 2) },
+        { method: 'RSA_KEY', key: lmsPem },
+      ]) {
+        const { platform } = await migrateWith(authConfig);
+        assert.deepEqual(platform.idTokenValidation, authConfig);
+      }
+    });
+
+    it('fails what v7 could not use', async () => {
+      const { publicKey: ecKey } = crypto.generateKeyPairSync('ec', {
+        namedCurve: 'P-256',
+      });
+      for (const authConfig of [
+        { method: 'OTHER', key: lmsPem },
+        { method: 'JWK_SET', key: 'not a url' },
+        { method: 'JWK_SET', key: { url: jwkSet.key } },
+        { method: 'JWK_KEY', key: 'not json' },
+        { method: 'JWK_KEY', key: { kty: 'RSA' } },
+        { method: 'JWK_KEY', key: ecKey.export({ format: 'jwk' }) },
+        { method: 'RSA_KEY', key: 'not a key' },
+        { method: 'RSA_KEY', key: lmsJwk },
+      ]) {
+        const { status, platform } = await migrateWith(authConfig);
+        assert.equal(
+          status,
+          "failed: its authConfig isn't one v7 can use",
+          JSON.stringify(authConfig),
+        );
+        assert.equal(platform, undefined);
+      }
+    });
   });
 
   describe('command', () => {
