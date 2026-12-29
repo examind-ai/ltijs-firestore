@@ -1,34 +1,39 @@
 {
   "name": "@examind/ltijs-firestore",
-  "version": "2.2.2",
+  "version": "3.0.0",
   "description": "",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/examind-ai/ltijs-firestore.git"
   },
-  "main": "dist/Firestore.js",
-  "types": "dist/Firestore.d.js",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "ltijs-firestore-migrate": "dist/migrate.js"
+  },
   "scripts": {
     "compile": "tsc",
-    "test": "firebase emulators:exec 'npm run test:local' --only firestore --project demo-ltijs-firestore",
-    "test:local": "nyc mocha",
+    "test": "firebase emulators:exec \"npm run test:local\" --only firestore --project demo-ltijs-firestore",
+    "test:local": "nyc mocha --parallel",
     "prepublish": "tsc"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "chai": "^4.3.6",
-    "chai-as-promised": "^7.1.1",
-    "chai-http": "^4.4.0",
+    "@types/node": "^24.13.3",
     "firebase-tools": "^15.39.0",
-    "ltijs": "^5.8.6",
+    "ltijs": "7.0.7",
+    "ltijs-firestore-v2": "npm:@examind/ltijs-firestore@2.2.2",
+    "ltijs-v6": "npm:ltijs@6.0.0-alpha.1",
     "mocha": "^9.2.0",
-    "nock": "^13.2.4",
     "nyc": "^15.1.0",
     "typescript": "^5.1.6"
   },
   "dependencies": {
     "firebase-admin": "^11.9.0 || ^12.0.0 || ^13.0.0"
+  },
+  "peerDependencies": {
+    "ltijs": "^7.0.7"
   }
 }

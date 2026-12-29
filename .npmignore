@@ -62,6 +62,7 @@ node_modules/
 .firebaserc
 .prettierrc
 .vscode/
+.mocharc.json
 firebase.json
 tsconfig.json
 src/

@@ -8,51 +8,47 @@
 
 # Introduction
 
-This package allows [LTIJS](https://cvmcosta.github.io/ltijs) to work with Firestore instead of MongoDB.
+This package allows [LTIJS](https://cvmcosta.me/ltijs) v7 to work with Firestore instead of MongoDB. For ltijs v5 and v6, use [version 2](https://www.npmjs.com/package/@examind/ltijs-firestore/v/2.2.2). To move from one to the other, see [Upgrading from v2](#upgrading-from-v2).
 
 # Installation
 
 ```
-npm install @examind/ltijs-firestore
+npm install ltijs @examind/ltijs-firestore
 ```
 
-Import package (TypeScript and ES Modules):
+Pass a `FirestoreDatabaseManager` to the ltijs `Provider`:
 
 ```
-import { Firestore } from '@examind/ltijs-firestore';
+import { Provider } from 'ltijs';
+import { FirestoreDatabaseManager } from '@examind/ltijs-firestore';
+
+const lti = new Provider({
+  databaseManager: new FirestoreDatabaseManager({
+    encryptionKey: process.env.LTI_KEY,
+  }),
+});
 ```
 
-Import package (CommonJS):
+The `FirestoreDatabaseManager` constructor accepts an options object with the following properties:
 
-```
-const { Firestore } = require('@examind/ltijs-firestore');
-```
-
-Register the plugin during [LTIJS](https://cvmcosta.github.io/ltijs) setup:
-
-```
-lti.setup(
-  'LTIKEY',
-  { plugin: new Firestore() }
-);
-
-```
-
-The `Firestore` constructor accepts an options object with the following property:
-
+- `encryptionKey` (required): Encrypts platform private keys and platform access tokens at rest. Any non-empty string works. Everything encrypted with it becomes unreadable if it changes.
 - `collectionPrefix`: A custom prefix to prepend to all collection paths. Defaults to empty string.
-  - Example 1: `ltijs-` will create collections 'ltijs-accsesstoken', 'ltijs-platforms', etc.
-  - Example 2: `ltijs/index/` will create subcollections 'ltijs/index/accesstoken', 'ltijs/index/platforms', etc.
+  - Example 1: `ltijs-` will create collections 'ltijs-accessTokens', 'ltijs-platforms', etc.
+  - Example 2: `ltijs/index/` will create subcollections 'ltijs/index/accessTokens', 'ltijs/index/platforms', etc.
 
-Example with options:
+It connects to Firestore on first use, so it also works in serverless deployments that never call `lti.listen()`.
 
-```
-lti.setup(
-  'LTIKEY',
-  { plugin: new Firestore({collectionPrefix: 'ltijs-'}) }
-);
+## Collections
 
-```
+| Collection              | Contents                                          | Expires after |
+| ----------------------- | ------------------------------------------------- | ------------- |
+| `platforms`             | Platforms, with their key pairs                   | Never         |
+| `platformRegistrations` | Keeps each url and client ID pair to one platform | Never         |
+| `accessTokens`          | Access tokens issued by platforms                 | 55 minutes    |
+| `idTokens`              | Launches                                          | 24 hours      |
+| `nonces`                | Logins in progress                                | 15 minutes    |
+
+No composite indexes are needed.
 
 ## Firestore Authentication
 
@@ -83,21 +79,21 @@ Notes:
 ```
 import { config } from 'dotenv';
 if (process.env.NODE_ENV !== 'production') config();
-import { Firestore } from '@examind/ltijs-firestore';
+import { FirestoreDatabaseManager } from '@examind/ltijs-firestore';
 ```
 
 The following will also work if you're using dotenv unconditionally:
 
 ```
 import 'dotenv/config';
-import { Firestore } from '@examind/ltijs-firestore';
+import { FirestoreDatabaseManager } from '@examind/ltijs-firestore';
 ```
 
 - When using `GOOGLE_APPLICATION_CREDENTIALS`, it's not necessary to set the environment variable before you import `@examind/ltijs-firestore`, as `firebase-admin` will lazy load the credentials. For example, this will work:
 
 ```
 import { config } from 'dotenv';
-import { Firestore } from '@examind/ltijs-firestore';
+import { FirestoreDatabaseManager } from '@examind/ltijs-firestore';
 if (process.env.NODE_ENV !== 'production') config();
 ```
 
@@ -109,29 +105,17 @@ As an alternative to using the Firebase Admin SDK private key, you can choose to
 
 ## Purging Stale Documents
 
-The default detabase provider of LTIJS uses MongoDB as its storage layer and it's configured to automatically purge stale documents. To set up the same behavior in Firestore, we'll use one of 2 strategies depending on which version of @examind/ltijs-firestore you're using.
-
-### @examind/ltijs-firestore v2+
-
-@examind/litjs-firestore@2+ sets `expiresAt` on the following documents:
-
-- accesstoken
-- contexttoken
-- idtoken
-- nonce
-- state
-
-Use this field set up [Firestore TTL Policies](https://firebase.google.com/docs/firestore/ttl) to auto-purge stale documents. You only need to set this up once.
+Documents in `accessTokens`, `idTokens` and `nonces` carry an `expiresAt` field. Expired documents are never read, but deleting them takes a [Firestore TTL policy](https://firebase.google.com/docs/firestore/ttl) on each of the three collections. You only need to set this up once.
 
 Using gcloud, substitute your project ID for {project_id} and execute the following commands. Warning, this will take a while.
 
 ```
-gcloud firestore fields ttls update expiresAt --collection-group=accesstoken --enable-ttl --project={project_id}
-gcloud firestore fields ttls update expiresAt --collection-group=contexttoken --enable-ttl --project={project_id}
-gcloud firestore fields ttls update expiresAt --collection-group=idtoken --enable-ttl --project={project_id}
-gcloud firestore fields ttls update expiresAt --collection-group=nonce --enable-ttl --project={project_id}
-gcloud firestore fields ttls update expiresAt --collection-group=state --enable-ttl --project={project_id}
+gcloud firestore fields ttls update expiresAt --collection-group=accessTokens --enable-ttl --project={project_id}
+gcloud firestore fields ttls update expiresAt --collection-group=idTokens --enable-ttl --project={project_id}
+gcloud firestore fields ttls update expiresAt --collection-group=nonces --enable-ttl --project={project_id}
 ```
+
+The collection group is the last segment of the collection's path. With the prefix `ltijs-` it's `ltijs-accessTokens`, and with `ltijs/index/` it's `accessTokens`.
 
 To ensure that everything worked correctly, you can list all your TTL policies:
 
@@ -139,97 +123,36 @@ To ensure that everything worked correctly, you can list all your TTL policies:
 gcloud firestore fields ttls list --project={project_id}
 ```
 
-#### Upgrade Guide
+# Upgrading from v2
 
-When upgrading from v1.1+, previous TTL policies will need to be deleted as Firestore only allows 1 TTL policy per collection group. You'll also want to amend the existing documents in the database so they include expiresAt fields.
+Version 3 works with ltijs v7 only, and stores its data in new collections. `ltijs-firestore-migrate` copies your platforms there. Each one keeps its ID (the `kid` in your keyset), its key pair and whether it's active, so nothing changes for the platforms you're registered with.
 
-Delete previous TTL policies:
+**Keep your encryption key.** Use the key you've been passing to `lti.setup()`, exactly as it is, for both the migration and the `encryptionKey` option. The migration needs it to read your existing keys, and so does v6 if you roll back.
 
-```
-gcloud firestore fields ttls update age1HourAt --collection-group=accesstoken --disable-ttl --project={project_id}
-gcloud firestore fields ttls update age24HoursAt --collection-group=contexttoken --disable-ttl --project={project_id}
-gcloud firestore fields ttls update age24HoursAt --collection-group=idtoken --disable-ttl --project={project_id}
-gcloud firestore fields ttls update age2MinutesAt --collection-group=nonce --disable-ttl --project={project_id}
-gcloud firestore fields ttls update age10MinutesAt --collection-group=state --disable-ttl --project={project_id}
-```
+In a project with `ltijs` v7 and version 3 of this package installed, and with [credentials](#firestore-authentication) for your Firestore project in the environment:
 
-To add `deletedAt` to existing documents, use firebase-admin to run the following script.  
-You'll need to set the `GOOGLE_APPLICATION_CREDENTIALS` environment variable to point to a gcloud auth key for this to work: `export GOOGLE_APPLICATION_CREDENTIALS='./my-gcloud-auth-key.json'`
+1. Do a dry run. It reads, decrypts and checks every platform, and writes nothing.
 
-```
-const { initializeApp } = require('firebase-admin/app');
-const { getFirestore } = require('firebase-admin/firestore');
+   ```
+   LTI_KEY={your_key} npx ltijs-firestore-migrate
+   ```
 
-const app = initializeApp({ projectId: 'my-project-id' });
-const db = getFirestore(app);
+2. Migrate.
 
-// Set this if you're using a collection prefix
-const COLLECTION_PREFIX = '';
+   ```
+   LTI_KEY={your_key} npx ltijs-firestore-migrate --write
+   ```
 
-const addMinutes = (date, minutes) =>
-  new Date(date.getTime() + minutes * 60000);
+3. Deploy your v7 code, and set up the [TTL policies](#purging-stale-documents).
 
-(async () => {
-  const collectionExpiresInMinutes = {
-    accesstoken: 60,
-    contexttoken: 24 * 60,
-    idtoken: 24 * 60,
-    nonce: 2,
-    state: 10,
-  };
+If you use a `collectionPrefix`, add `--collection-prefix {prefix}` to both commands.
 
-  for (const [collection, expiresInMinutes] of Object.entries(
-    collectionExpiresInMinutes,
-  )) {
-    const documents = await db
-      .collection(`${COLLECTION_PREFIX}${collection}`)
-      .get();
+Good to know:
 
-    for (const document of documents.docs) {
-      if (!document.data().createdAt) continue;
-      await document.ref.update({
-        expiresAt: addMinutes(
-          document.data().createdAt.toDate(),
-          expiresInMinutes,
-        ),
-      });
-    }
-  }
-
-  console.log('Done');
-})();
-```
-
-### @examind/ltijs-firestore v1.1.0 - v1.3.2
-
-@examind/litjs-firestore@1.1.0 - 1.3.2 sets the following fields on all new documents created in Firestore:
-
-- age2MinutesAt
-- age10MinutesAt
-- age1HourAt
-- age24HoursAt
-
-Use these fields to set up [Firestore TTL Policies](https://firebase.google.com/docs/firestore/ttl) to auto-purge stale documents. You only need to set this up once.
-
-Using gcloud, substitute your project ID for {project_id} and execute the following commands. Warning, this will take a while.
-
-```
-gcloud firestore fields ttls update age1HourAt --collection-group=accesstoken --enable-ttl --project={project_id}
-gcloud firestore fields ttls update age24HoursAt --collection-group=contexttoken --enable-ttl --project={project_id}
-gcloud firestore fields ttls update age24HoursAt --collection-group=idtoken --enable-ttl --project={project_id}
-gcloud firestore fields ttls update age2MinutesAt --collection-group=nonce --enable-ttl --project={project_id}
-gcloud firestore fields ttls update age10MinutesAt --collection-group=state --enable-ttl --project={project_id}
-```
-
-To ensure that everything worked correctly, you can list all your TTL policies:
-
-```
-gcloud firestore fields ttls list --project={project_id}
-```
-
-### @examind/ltijs-firestore <= v1.0.0
-
-Use [@examind/ltijs-firestore-scheduler](https://www.npmjs.com/package/@examind/ltijs-firestore-scheduler).
+- The output lists each platform's ID, url, client ID and status, and never a key. The exit code is 1 if any platform couldn't be migrated. The others still are.
+- You can run it again. Platforms added since the last run are copied, and those already copied are left as they are, because v7 may have changed them. If one no longer matches its old version, the output names the fields that differ. To copy it afresh, delete its document in `platforms` first. A platform deleted in v7 is copied again, so don't rerun it once v7 is live.
+- Only platforms are copied. Launches in progress and links holding an ltik from v6 stop working, and access tokens are requested again.
+- The old collections are only read, so you can roll back to v6. Changes made in v7 aren't copied back. Once you no longer need to roll back, you can delete `accesstoken`, `contexttoken`, `idtoken`, `nonce`, `platform`, `platformStatus`, `privatekey`, `publickey` and `state`, and their TTL policies.
 
 # Development
 
@@ -253,11 +176,10 @@ npm link @examind/ltijs-firestore
 
 ## Unit Test
 
-Running unit tests requires that the Firebase CLI (`firebase-tools`) is installed globally:
+The tests run against the Firestore emulator, which needs Java and the port in `firebase.json` to be free.
 
 ```
 
-npm install -g firebase-tools@12.4.2
 npm ci
 npm run compile
 npm test
@@ -267,7 +189,7 @@ npm test
 To use VS Code's debugger:
 
 - Open VS Code's `JavaScript Debug Terminal`
-- Add breakpoints in `0-provider.js` or `Firestore.ts`
+- Add breakpoints in the tests or in `src`
 - Then `npm test` inside `JavaScript Debug Terminal`
 
 # Publish
