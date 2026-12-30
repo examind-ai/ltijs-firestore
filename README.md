@@ -194,6 +194,10 @@ To use VS Code's debugger:
 
 # Publish
 
-- Bump version in package.json
-- `npm install`
-- Commit with message: `Release {version, e.g. 0.1.6}`
+Versions and the changelog are managed with [Changesets](https://github.com/changesets/changesets). In any PR that affects the published package, add a changeset:
+
+```
+npm run changeset
+```
+
+Pick the bump level, write a one-line summary and commit the file it creates. Once the PR is merged, a "Version Packages" PR opens. Merging that one publishes to npm and creates the GitHub release.

@@ -1,0 +1,29 @@
+name: Checks
+
+# Called by ci.yml (on PRs) and publish.yml (on push to main).
+on:
+  workflow_call:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Cache firebase emulators
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{runner.os}}-firebase-emulators-${{hashFiles('package-lock.json')}}
+      - run: npm ci
+      - run: npm run compile
+      - run: npm test

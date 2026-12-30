@@ -1,17 +1,27 @@
-# https://docs.github.com/en/actions/publishing-packages/publishing-nodejs-packages
-
-name: Publish NPM Package
+name: Release
 
 on:
-  release:
-    types: [created]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  release:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
+      contents: write
+      pull-requests: write
       id-token: write
-      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,8 +29,16 @@ jobs:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org/
       # Trusted publishing (OIDC) needs npm 11.5.1+. The trusted publisher is
-      # configured at npmjs.com -> Package Settings -> Trusted Publisher.
+      # configured at npmjs.com -> Package Settings -> Trusted Publisher, and
+      # names this file, so renaming it breaks publishing.
       - run: npm install -g npm@11
       - run: npm ci
       - run: npm run compile
-      - run: npm publish --access public
+      # Opens a "Version Packages" PR from the changesets on main. When that PR
+      # is merged, publishes to npm and creates the GitHub release.
+      - uses: changesets/action@v1
+        with:
+          version: npm run version-packages
+          publish: npx changeset publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -59,6 +59,8 @@ node_modules/
 .yarn/install-state.gz
 .pnp.*
 
+.changeset/
+.github/
 .firebaserc
 .prettierrc
 .vscode/
