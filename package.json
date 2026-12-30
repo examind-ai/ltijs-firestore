@@ -15,12 +15,15 @@
     "compile": "tsc",
     "test": "firebase emulators:exec \"npm run test:local\" --only firestore --project demo-ltijs-firestore",
     "test:local": "nyc mocha --parallel",
-    "prepublish": "tsc"
+    "prepublish": "tsc",
+    "changeset": "changeset",
+    "version-packages": "changeset version && npm install --package-lock-only"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@changesets/cli": "^2.31.1",
     "@types/node": "^24.13.3",
     "firebase-tools": "^15.39.0",
     "ltijs": "7.0.7",
